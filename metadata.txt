@@ -45,6 +45,8 @@ changelog=1.7:
     - Previous / next buttons (◀ ▶) in the panel and in the browser window: step through the
       panoramas in the natural order of their links (pano_9 before pano_10), skipping features
       without a link; the map follows when the point leaves the view
+    - ◀ / ▶ keep the view: the next panorama opens facing the same map azimuth, with the same
+      pitch and zoom as the previous one
     1.6:
     - Relative image paths (./panoramas/a.jpg, pano.jpg) are resolved next to the QGIS project
       file, then in the layer's folder; the error message lists the folders that were searched

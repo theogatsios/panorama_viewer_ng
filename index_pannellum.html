@@ -159,7 +159,7 @@
         
 
         if (getQueryParam('angle') !== null) {
-            angle_init = angle_init + parseInt(getQueryParam('angle'));
+            angle_init = angle_init + parseFloat(getQueryParam('angle'));
         }
 
         // no direction field selected: start at the image centre (yaw 0 = x = W/2)
@@ -183,7 +183,7 @@
         
         var pitch = 0
         if (getQueryParam('pitch') !== null) {
-            pitch = parseInt(getQueryParam('pitch'));
+            pitch = parseFloat(getQueryParam('pitch'));
             if(pitch<-85 || pitch>85){
                 pitch = 0
             }

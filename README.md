@@ -26,7 +26,7 @@ On QGIS 4.x (Qt6) it uses QtWebEngine, which needs the Qt WebEngine Python bindi
 3. Open the plugin and select the **Layer** and **Field** with the image links.
 4. Select a feature on the map and click **View panorama**.
 
-**◀ / ▶** step to the previous or next panorama in the order of the image links. Sequential capture names like `pano_…_000031` give you the next photo along the drive. Features without a link are skipped, and the map pans when the point leaves the view. **Auto-update view** loads the panorama on every selection. **Show directions** draws the view sector on the map (the project CRS must be projected, not geographic). **Angles field** sets each panorama's initial heading. Hovering the bottom-right corner of the viewer shows buttons to open the panorama in your browser or to hide the controls and maximise the viewer.
+**◀ / ▶** step to the previous or next panorama in the order of the image links. Sequential capture names like `pano_…_000031` give you the next photo along the drive. Features without a link are skipped, and the map pans when the point leaves the view. The next panorama opens **facing the same direction on the map**, with the same pitch and zoom, so you keep looking at the same side of the street. Selecting a feature by hand starts the usual way: at the angle field, or the image centre. **Auto-update view** loads the panorama on every selection. **Show directions** draws the view sector on the map (the project CRS must be projected, not geographic). **Angles field** sets each panorama's initial heading. Hovering the bottom-right corner of the viewer shows buttons to open the panorama in your browser or to hide the controls and maximise the viewer.
 
 ## Browser window (second screen)
 
@@ -111,6 +111,6 @@ Install it in QGIS via **Plugins → Manage and Install Plugins → Install from
 
 ## Credits and license
 
-Original plugin © 2023 Pavel Pereverzev. Panorama Viewer NG © 2026 Theo Gatsios.
+Original plugin © 2023 Pavel Pereverzev. Panorama Viewer NG © 2026 Theo Gatsios. Annotation module (`bbox_annotator.py`) originally written by Elpida Gkouvra.
 
 Licensed under the GNU General Public License v3.0 or later, see [LICENSE](LICENSE). Bundled libraries (Pannellum, three.js) are MIT-licensed, see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

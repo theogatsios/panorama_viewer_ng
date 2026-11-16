@@ -664,6 +664,7 @@ class PanoramaViewer(QMainWindow):
         self.btn_prev.clicked.connect(lambda: self.step_panorama(-1, notify=True))
         self.btn_next.clicked.connect(lambda: self.step_panorama(1, notify=True))
         self._sequence_cache = None   # (key, [fid, ...]) of the current ordering
+        self.carry_view = None        # view to keep when stepping with ◀ / ▶
         self.btn_annot_settings.clicked.connect(self.annotation_settings)
         self.update_layers.clicked.connect(self.load_layers)
         self.auto_update.stateChanged.connect(self.auto_upd_check)
@@ -1243,11 +1244,20 @@ class PanoramaViewer(QMainWindow):
             return fail("This is the last panorama.")
 
         fid = fids[i]
+        # keep looking the same way: the next panorama opens with this view
+        self.carry_view = self.current_view() if self.current_page in ("pannellum", "canvas", "threejs") else None
         layer.selectByIds([fid])          # auto-update loads it via the selection
         if not self.auto_update.isChecked():
             self.get_pic()
         self._keep_on_map(layer, fid)
         return True, "Panorama {} of {}".format(i + 1, len(fids))
+
+    def current_view(self):
+        """Current view as map azimuth (degrees clockwise from north), pitch, zoom.
+        The viewers report yaw so that it equals the azimuth drawn on the map;
+        Three.js reports it 90° further (see update_arrow)."""
+        az = float(self.yaw or 0) - (90 if self.current_page == "threejs" else 0)
+        return {"azimuth": az, "pitch": float(self.pitch or 0), "zoom": self.zoom}
 
     def _keep_on_map(self, layer, fid):
         """Pan the map if the panorama's point has left the visible area."""
@@ -1401,13 +1411,22 @@ class PanoramaViewer(QMainWindow):
                 self.pbar.setDisabled(True)
 
             if img_get:
-                self.angle = angle
+                carry, self.carry_view = self.carry_view, None   # used once (◀ / ▶)
+                self.angle = carry["azimuth"] if carry else angle
+                pitch = carry["pitch"] if carry else 0.0
                 QApplication.processEvents()
                 page = "index_{}.html".format(self.page_for_image())
                 url = "http://{}:{}/{}?angle={}&zoom={}&controls_visible={}".format(
-                    self.httpd.server_host, PORT, page, self.angle, self.zoom, self.controls_visible)
-                if angle_field == '- none -':
+                    self.httpd.server_host, PORT, page, round(self.angle, 2), self.zoom, self.controls_visible)
+                if carry:
+                    url += "&pitch={}".format(round(pitch))   # same direction as the previous view
+                elif angle_field == '- none -':
                     url += "&no_dir=1"  # no direction field: start at the image centre (x = W/2)
+                # the view the page starts with, in the viewers' yaw convention, so the
+                # next ◀ / ▶ keeps it even if the user doesn't move the view
+                start_az = self.angle if (carry or angle_field != '- none -') else -90.0
+                self.yaw = start_az + (90 if page == "index_threejs.html" else 0)
+                self.pitch = pitch
                 if self.view is None:
                     url += "&silent_mode=1"
                 self.load_url(url)
