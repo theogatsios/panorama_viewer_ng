@@ -5,7 +5,7 @@ name=Panorama Viewer NG
 qgisMinimumVersion=3.0
 qgisMaximumVersion=4.99
 description=View 360° panoramic photos linked to map features, in QGIS 3 and QGIS 4
-version=1.6
+version=1.7
 author=Pavel Pereverzev, Theo Gatsios
 email=theogat@protonmail.com
 
@@ -41,7 +41,11 @@ homepage=https://github.com/theogatsios/panorama_viewer_ng
 
 hasProcessingProvider=no
 
-changelog=1.6:
+changelog=1.7:
+    - Previous / next buttons (◀ ▶) in the panel and in the browser window: step through the
+      panoramas in the natural order of their links (pano_9 before pano_10), skipping features
+      without a link; the map follows when the point leaves the view
+    1.6:
     - Relative image paths (./panoramas/a.jpg, pano.jpg) are resolved next to the QGIS project
       file, then in the layer's folder; the error message lists the folders that were searched
     - Without a direction field, panoramas open at the centre of the image

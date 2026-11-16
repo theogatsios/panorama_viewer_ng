@@ -25,6 +25,7 @@ local web server:
                                           so the map's direction sector follows
   browser -> plugin   GET  /live/annotate/check   is a sign selected / set up?
                       POST /live/annotate         frozen frame + box to save
+                      POST /live/nav?step=1|-1    show the next / previous panorama
                       (both wait for QGIS' answer and return {"ok", "message"})
 
 Only the most recent command matters, so the hub keeps just that one plus a
@@ -117,7 +118,7 @@ class PendingRequest:
     """A browser request that needs an answer from QGIS' main thread."""
 
     def __init__(self, kind, payload=None):
-        self.kind = kind          # "check" or "annotate"
+        self.kind = kind          # "check", "annotate" or "nav"
         self.payload = payload    # parsed JSON for "annotate"
         self.ok = False
         self.message = "QGIS did not answer"
@@ -160,6 +161,12 @@ def _ask_qgis(handler, bridge, req):
 def handle_live_request(handler, hub, bridge):
     """Route /live/* requests. Returns True when the request was handled."""
     path = handler.path.split("?", 1)[0]
+
+    if handler.command == "POST" and path == "/live/nav":
+        query = handler.path.split("?", 1)[1] if "?" in handler.path else ""
+        step = -1 if "step=-1" in query else 1
+        _ask_qgis(handler, bridge, PendingRequest("nav", {"step": step}))
+        return True
 
     if handler.command == "GET" and path == "/live/annotate/check":
         _ask_qgis(handler, bridge, PendingRequest("check"))

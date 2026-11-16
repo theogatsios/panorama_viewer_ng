@@ -23,12 +23,13 @@
         #badge::before { content: ""; display: inline-block; width: 8px; height: 8px;
                          border-radius: 50%; margin-right: 6px; background: #3cb371; }
         #badge.off::before { background: #e5383b; }
-        #annotate {
-            position: absolute; top: 8px; right: 10px; padding: 6px 12px; border: 0;
-            border-radius: 6px; background: rgba(0, 0, 0, 0.6); color: #eee; cursor: pointer;
-            font: 13px system-ui, sans-serif; display: none;
+        #tools { position: absolute; top: 8px; right: 10px; display: none; gap: 6px; }
+        #tools button {
+            padding: 6px 12px; border: 0; border-radius: 6px; background: rgba(0, 0, 0, 0.6);
+            color: #eee; cursor: pointer; font: 13px system-ui, sans-serif;
         }
-        #annotate:hover { background: rgba(0, 0, 0, 0.8); }
+        #tools button:hover { background: rgba(0, 0, 0, 0.8); }
+        #tools button:disabled { opacity: 0.5; cursor: default; }
         #annot_layer { position: absolute; inset: 0; display: none; cursor: crosshair; background: #000; }
         #annot_canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
         #annot_bar {
@@ -53,7 +54,11 @@
 <iframe id="frame" title="Panorama"></iframe>
 <div id="status">Connecting to QGIS&hellip;</div>
 <div id="badge" class="off">QGIS</div>
-<button id="annotate" title="Select one feature on the QGIS map, then draw a box around its object here">Annotate</button>
+<div id="tools">
+    <button id="nav_prev" title="Previous panorama">&#9664;</button>
+    <button id="nav_next" title="Next panorama">&#9654;</button>
+    <button id="annotate" title="Select one feature on the QGIS map, then draw a box around its object here">Annotate</button>
+</div>
 <div id="annot_layer">
     <canvas id="annot_canvas"></canvas>
     <div id="annot_bar">
@@ -267,6 +272,21 @@
     document.getElementById("annot_cancel").addEventListener("click", endAnnotation);
     annotBtn.addEventListener("click", function () { startAnnotation(false); });
 
+    /* ------------------------------------------------ previous / next */
+    var tools = document.getElementById("tools");
+    var navBusy = false;
+    function navigate(step) {
+        if (navBusy || annot) return;
+        navBusy = true;
+        fetch("/live/nav?step=" + step, { method: "POST" })
+            .then(function (r) { return r.json(); })
+            .then(function (res) { if (!res.ok) showToast(res.message, false); })
+            .catch(function () { showToast("QGIS is not connected.", false); })
+            .then(function () { navBusy = false; });
+    }
+    document.getElementById("nav_prev").addEventListener("click", function () { navigate(-1); });
+    document.getElementById("nav_next").addEventListener("click", function () { navigate(1); });
+
     function handle(cmd) {
         if (cmd.type === "annotate") {
             startAnnotation(true);   // QGIS already checked that a feature is selected
@@ -274,7 +294,7 @@
         }
         if (cmd.type === "load") {
             endAnnotation();
-            annotBtn.style.display = "block";
+            tools.style.display = "flex";
             hideStatus();
             frame.src = cmd.url;
             if (cmd.title) document.title = cmd.title + " \u2013 Panorama Viewer NG";
@@ -282,7 +302,7 @@
             try { frame.contentWindow.rotateToAngle(cmd.angle); } catch (e) {}
         } else if (cmd.type === "message") {
             endAnnotation();
-            annotBtn.style.display = "none";
+            tools.style.display = "none";
             frame.removeAttribute("src");
             showStatus(cmd.html);
         }

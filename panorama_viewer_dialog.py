@@ -44,6 +44,8 @@ from urllib.parse import urlparse
 
 from qgis.utils import iface
 from qgis.core import (
+    QgsFeatureRequest,
+    QgsRectangle,
     QgsGeometry,
     QgsPointXY,
     QgsProject,
@@ -561,6 +563,12 @@ class PanoramaViewer(QMainWindow):
         self.lt_options.addStretch()
 
         self.btn_find_panorama = QPushButton("View panorama")
+        self.btn_prev = QPushButton("◀")
+        self.btn_prev.setToolTip("Previous panorama (in the order of the image links)")
+        self.btn_next = QPushButton("▶")
+        self.btn_next.setToolTip("Next panorama (in the order of the image links)")
+        for b in (self.btn_prev, self.btn_next):
+            b.setFixedWidth(36)
         self.btn_annotate = QPushButton("Annotate")
         self.btn_annotate.setToolTip(
             "Select a feature on the map, draw a box around its object on the panorama and press Enter.\n"
@@ -628,7 +636,9 @@ class PanoramaViewer(QMainWindow):
         # 3. controls and progress bar
         control_layout.addLayout(self.lt_options)
         buttons_layout = QHBoxLayout()
+        buttons_layout.addWidget(self.btn_prev)
         buttons_layout.addWidget(self.btn_find_panorama, 3)
+        buttons_layout.addWidget(self.btn_next)
         buttons_layout.addWidget(self.btn_annotate, 1)
         buttons_layout.addWidget(self.btn_annot_settings)
         control_layout.addLayout(buttons_layout)
@@ -651,6 +661,9 @@ class PanoramaViewer(QMainWindow):
         self.btn_find_panorama.clicked.connect(self.get_pic)
         self.annot = AnnotationController(self.view, get_context=self.annotation_context, iface=iface)
         self.btn_annotate.clicked.connect(self.start_annotation)
+        self.btn_prev.clicked.connect(lambda: self.step_panorama(-1, notify=True))
+        self.btn_next.clicked.connect(lambda: self.step_panorama(1, notify=True))
+        self._sequence_cache = None   # (key, [fid, ...]) of the current ordering
         self.btn_annot_settings.clicked.connect(self.annotation_settings)
         self.update_layers.clicked.connect(self.load_layers)
         self.auto_update.stateChanged.connect(self.auto_upd_check)
@@ -889,6 +902,8 @@ class PanoramaViewer(QMainWindow):
         self.direction_field.setMinimumHeight(hgt_button)
         self.btn_find_panorama.setMinimumHeight(hgt_button)
         self.btn_annotate.setMinimumHeight(hgt_button)
+        self.btn_prev.setMinimumHeight(hgt_button)
+        self.btn_next.setMinimumHeight(hgt_button)
         self.btn_annot_settings.setMinimumHeight(hgt_button)
         self.pbar_original_height = self.pbar.frameGeometry().height()
 
@@ -1119,6 +1134,10 @@ class PanoramaViewer(QMainWindow):
     def on_live_request(self, req):
         """Requests from the browser window (runs in the main thread)."""
         try:
+            if req.kind == "nav":
+                step = int((req.payload or {}).get("step", 1))
+                req.done(*self.step_panorama(1 if step > 0 else -1))
+                return
             if req.kind == "check":
                 req.done(*self.annotation_ready())
                 return
@@ -1168,6 +1187,88 @@ class PanoramaViewer(QMainWindow):
         except Exception:
             pass
         return ctx
+
+    # ---------------------------------------------------------- previous / next
+    @staticmethod
+    def _natural_key(value):
+        """Sort "pano_9" before "pano_10": compare digit runs as numbers."""
+        return [int(t) if t.isdigit() else t.lower()
+                for t in re.split(r"(\d+)", str(value))]
+
+    def panorama_sequence(self):
+        """Feature ids of the panorama layer that have a link, in natural order
+        of the link field. Cached until the layer, field or feature count change;
+        a layer filter is respected."""
+        layer, field = self.current_layer, self.cmb_fields.currentText()
+        if layer is None or not field or field not in layer.fields().names():
+            return []
+        key = (layer.id(), field, layer.featureCount(), layer.subsetString())
+        if self._sequence_cache and self._sequence_cache[0] == key:
+            return self._sequence_cache[1]
+        req = QgsFeatureRequest()
+        req.setFlags(QgsFeatureRequest.Flag.NoGeometry)
+        req.setSubsetOfAttributes([field], layer.fields())
+        items = []
+        for f in layer.getFeatures(req):
+            v = f[field]
+            if v is None or str(v).strip() in ("", "NULL"):
+                continue
+            items.append((self._natural_key(v), f.id()))
+        items.sort()
+        fids = [fid for _k, fid in items]
+        self._sequence_cache = (key, fids)
+        return fids
+
+    def step_panorama(self, step, notify=False):
+        """Select the previous (-1) or next (+1) panorama and show it.
+        Returns (ok, message); with notify=True problems are shown in QGIS."""
+        def fail(msg):
+            if notify:
+                iface.messageBar().pushMessage("Panorama Viewer NG", msg,
+                                               level=compat.MSG_INFO, duration=4)
+            return False, msg
+
+        layer = self.current_layer
+        fids = self.panorama_sequence()
+        if layer is None or not fids:
+            return fail("Choose the panorama layer and its link field first.")
+        sel = layer.selectedFeatureIds()
+        if sel and sel[0] in fids:
+            i = fids.index(sel[0]) + step
+        else:
+            i = 0 if step > 0 else len(fids) - 1   # nothing selected: start at an end
+        if i < 0:
+            return fail("This is the first panorama.")
+        if i >= len(fids):
+            return fail("This is the last panorama.")
+
+        fid = fids[i]
+        layer.selectByIds([fid])          # auto-update loads it via the selection
+        if not self.auto_update.isChecked():
+            self.get_pic()
+        self._keep_on_map(layer, fid)
+        return True, "Panorama {} of {}".format(i + 1, len(fids))
+
+    def _keep_on_map(self, layer, fid):
+        """Pan the map if the panorama's point has left the visible area."""
+        try:
+            canvas = iface.mapCanvas()
+            geom = QgsGeometry(layer.getFeature(fid).geometry())
+            if geom.isEmpty():
+                return
+            dest = canvas.mapSettings().destinationCrs()
+            if layer.crs() != dest:
+                geom.transform(QgsCoordinateTransform(layer.crs(), dest, QgsProject.instance()))
+            pt = geom.centroid().asPoint()
+            ext = canvas.extent()
+            # keep a margin so the next point isn't right at the edge
+            inner = QgsRectangle(ext)
+            inner.scale(0.8)
+            if not inner.contains(pt):
+                canvas.setCenter(pt)
+                canvas.refresh()
+        except Exception:
+            pass
 
     def define_selection(self, layer=None):
         """Get pic if auto-update view is checked.
