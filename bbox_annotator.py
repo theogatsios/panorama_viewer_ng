@@ -63,11 +63,17 @@ def _looks_empty(img):
     return all(small.pixel(x, y) == first for x in range(16) for y in range(16))
 
 
+LAST_CAPTURE = None  # "grab" or "screen": how the last frame was captured
+
+
 def capture_widget(widget):
     """Επιστρέφει QImage με ό,τι δείχνει αυτή τη στιγμή το widget."""
+    global LAST_CAPTURE
     img = widget.grab().toImage()
     if not _looks_empty(img):
+        LAST_CAPTURE = "grab"
         return img
+    LAST_CAPTURE = "screen"
     # Fallback για QWebEngineView / QOpenGLWidget: screenshot της περιοχής οθόνης
     top_left = widget.mapToGlobal(QPoint(0, 0))
     screen = QGuiApplication.screenAt(top_left) or QGuiApplication.primaryScreen()

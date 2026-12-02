@@ -83,6 +83,7 @@ from qgis.PyQt.QtWidgets import (
 from . import compat
 from .webengine_help import NoWebEngineWidget
 from . import pano_paths
+from . import pano_render
 from .live_channel import LiveHub, LiveBridge, handle_live_request
 from .bbox_annotator import AnnotationController
 from .compat import (
@@ -530,7 +531,8 @@ class PanoramaViewer(QMainWindow):
         self.update_layers.setFixedWidth(30)
         self.update_layers.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload))
 
-        self.viewers = {"Pannellum": 'pannellum', "Three.js": 'threejs', CANVAS_VIEWER: 'canvas',
+        # first entry is the default viewer
+        self.viewers = {CANVAS_VIEWER: 'canvas', "Pannellum": 'pannellum', "Three.js": 'threejs',
                         PHOTO_VIEWER: 'photo'}
         self.current_page = None       # viewer page currently shown, e.g. "photo"
         self.photo_notice_shown = False
@@ -1074,8 +1076,37 @@ class PanoramaViewer(QMainWindow):
         self.prepare_annotator()
         if self.current_page == "photo":
             self.eval_js("JSON.stringify(viewer.getView())", self._start_photo_annotation)
+        elif self.current_page in ("pannellum", "canvas") and pano_render.available():
+            # render the frozen frame from the panorama file with the viewer's exact
+            # view, instead of grabbing the widget (black for WebGL; the screenshot
+            # fallback could catch the wrong area or an older frame -> shifted boxes)
+            self.eval_js("JSON.stringify({yaw: viewer.getYaw(), pitch: viewer.getPitch(), "
+                         "hfov: viewer.getHfov()})", self._start_pano_annotation)
         else:
+            self.annot_capture = "grab"
             self.annot.start()
+
+    def _start_pano_annotation(self, result):
+        try:
+            view = json.loads(result) if isinstance(result, str) else dict(result)
+            dpr = self.view.devicePixelRatioF()
+            w = max(1, round(self.view.width() * dpr))
+            h = max(1, round(self.view.height() * dpr))
+            frame = pano_render.render_view(os.path.join(base_folder, "image.JPG"), w, h,
+                                            float(view["yaw"]), float(view["pitch"]),
+                                            float(view["hfov"]))
+        except Exception as e:
+            # never block annotation: fall back to the old capture
+            iface.messageBar().pushWarning(
+                "Annotation", "Could not render the view ({}); using a screen capture.".format(e))
+            self.annot_capture = "grab"
+            self.annot.start()
+            return
+        self.annot_capture = "render"
+        self.annot_view = {"yaw": round(float(view["yaw"]) - 90, 2),   # map azimuth convention
+                           "pitch": round(float(view["pitch"]), 2),
+                           "fov": round(float(view["hfov"]), 2)}
+        self.annot.start(frame=frame)
 
     def eval_js(self, code, callback):
         """Evaluate JavaScript in the embedded view and pass the result on."""
@@ -1179,8 +1210,17 @@ class PanoramaViewer(QMainWindow):
         """View details saved with the image (where matching fields exist)."""
         if self.current_page == "photo":
             ctx = dict(getattr(self, "photo_ctx", {}) or {})
+            ctx["capture"] = "photo_file"
         else:
             ctx = {"yaw": self.yaw, "pitch": self.pitch, "fov": self.zoom}
+            if getattr(self, "annot_capture", None) == "render" and getattr(self, "annot_view", None):
+                ctx.update(self.annot_view)
+            capture = getattr(self, "annot_capture", None) or "grab"
+            if capture == "grab":  # which branch the widget capture took
+                from . import bbox_annotator
+                capture = bbox_annotator.LAST_CAPTURE or capture
+            ctx["capture"] = capture
+            ctx["viewer"] = self.current_page
         try:
             feats = self.current_layer.selectedFeatures() if self.current_layer else []
             if feats and self.cmb_fields.currentText():
